@@ -1,7 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { BODY_MAX, TITLE_MAX, type NotebookView } from "@/lib/notebooks";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
+import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES, formatBytes } from "@/lib/documents";
+import {
+  TITLE_MAX,
+  imageMarker,
+  parseBody,
+  plainText,
+  removeImageMarker,
+  serializeBlocks,
+  withoutPending,
+  type NoteBlock,
+  type NotebookImageView,
+  type NotebookView,
+} from "@/lib/notebooks";
+import { NoteBody, type Caret } from "@/components/NoteBody";
 
 type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "stale";
 
@@ -24,6 +43,15 @@ export function Notebooks({
   const [message, setMessage] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [uploading, setUploading] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [viewing, setViewing] = useState<NotebookImageView | null>(null);
+  const [removingImage, setRemovingImage] = useState<string | null>(null);
+  /** Object URLs showing uploads in flight, by their pending id. */
+  const [previews, setPreviews] = useState(() => new Map<string, string>());
+  const fileInput = useRef<HTMLInputElement>(null);
+  const caretRef = useRef<Caret | null>(null);
+  const focusRef = useRef<{ textIndex: number; pos: number } | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   /** Set when a notebook is added, so its title is ready to type over once it renders. */
   const nameNext = useRef(false);
@@ -51,7 +79,7 @@ export function Notebooks({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: notebook.title,
-          body: notebook.body,
+          body: withoutPending(notebook.body),
           baseUpdatedAt: base.current.get(id),
         }),
       });
@@ -85,21 +113,36 @@ export function Notebooks({
     if (id) void save(id);
   }, [save]);
 
-  function edit(patch: Partial<Pick<NotebookView, "title" | "body">>) {
-    if (!selectedId || state === "stale") return;
-    const id = selectedId;
-    setNotebooks((list) => list.map((n) => (n.id === id ? { ...n, ...patch } : n)));
+  /**
+   * Changes one notebook and queues its save. Takes a function of the notebook
+   * so that an upload finishing later edits the newest body, not the one it
+   * started from.
+   */
+  function change(
+    id: string,
+    update: (n: NotebookView) => Partial<Pick<NotebookView, "title" | "body" | "images">>,
+  ) {
+    if (state === "stale") return;
+    // Only one notebook waits on the debounce at a time.
+    if (pendingId.current && pendingId.current !== id) flush();
+    setNotebooks((list) => list.map((n) => (n.id === id ? { ...n, ...update(n) } : n)));
     setState("dirty");
     if (timer.current) clearTimeout(timer.current);
     pendingId.current = id;
     timer.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
   }
 
+  function edit(patch: Partial<Pick<NotebookView, "title" | "body">>) {
+    if (selectedId) change(selectedId, () => patch);
+  }
+
   function select(id: string) {
     if (id === selectedId) return;
     flush();
+    caretRef.current = null;
     setSelectedId(id);
     setConfirmingDelete(false);
+    setRemovingImage(null);
     setState("idle");
     setMessage(null);
     // Keeps the open notebook in the address, so a reload or shared link lands on it.
@@ -156,6 +199,155 @@ export function Notebooks({
     }
   }
 
+  /** Keeps the images we can show, or says why one was refused. */
+  function acceptable(files: File[]): File[] | null {
+    const images = files.filter((f) => f.type.startsWith("image/"));
+    const refused = images.find(
+      (f) => !ALLOWED_IMAGE_TYPES.includes(f.type as (typeof ALLOWED_IMAGE_TYPES)[number]),
+    );
+    if (refused) {
+      setMessage(`${refused.name || "That file"} is not an image we can show. Pick a JPG, PNG, WebP, GIF or AVIF.`);
+      return null;
+    }
+    const tooBig = images.find((f) => f.size > MAX_UPLOAD_BYTES);
+    if (tooBig) {
+      setMessage(`${tooBig.name} is ${formatBytes(tooBig.size)}. The limit is ${formatBytes(MAX_UPLOAD_BYTES)}.`);
+      return null;
+    }
+    return images.length > 0 ? images : null;
+  }
+
+  /**
+   * Puts images into the open notebook at the cursor, splitting the text
+   * there. Each shows at once from a local preview and uploads behind it.
+   */
+  function insertFiles(at: Caret, files: File[]) {
+    if (!selected || state === "stale") return;
+    const images = acceptable(files);
+    if (!images) return;
+    const id = selected.id;
+    const items = images.map((file) => ({
+      file,
+      localId: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+      url: URL.createObjectURL(file),
+    }));
+
+    setPreviews((current) => {
+      const next = new Map(current);
+      for (const item of items) next.set(item.localId, item.url);
+      return next;
+    });
+    setMessage(null);
+
+    const textCount = parseBody(selected.body).filter((b) => b.kind === "text").length;
+    const textIndex = Math.min(at.textIndex, textCount - 1);
+    focusRef.current = { textIndex: textIndex + items.length, pos: 0 };
+    change(id, (n) => ({
+      body: insertMarkers(n.body, { ...at, textIndex }, items.map((i) => i.localId)),
+    }));
+    for (const item of items) void upload(id, item);
+  }
+
+  async function upload(id: string, item: { file: File; localId: string; url: string }) {
+    const { file, localId, url } = item;
+    setUploading((n) => n + 1);
+    try {
+      const form = new FormData();
+      // A pasted screenshot arrives as "image.png"; give it a name worth keeping.
+      const name =
+        file.name && file.name !== "image.png"
+          ? file.name
+          : `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${file.type.split("/")[1] ?? "png"}`;
+      form.append("images", file, name);
+      const [w, h] = await naturalSize(file);
+      form.append("sizes", `${w}x${h}`);
+
+      const response = await fetch(`/api/notebooks/${id}/images`, { method: "POST", body: form });
+      const body = (await response.json().catch(() => ({}))) as {
+        images?: NotebookImageView[];
+        error?: string;
+      };
+      const added = body.images?.[0];
+      if (!response.ok || !added) {
+        throw new Error(body.error ?? `Could not add the image (${response.status}).`);
+      }
+      change(id, (n) => ({
+        body: n.body.replace(imageMarker("pending", localId), imageMarker("image", added.id)),
+        images: [...n.images, added],
+      }));
+    } catch (error) {
+      // The placeholder was never saved, so dropping it needs no save either.
+      setNotebooks((list) =>
+        list.map((n) =>
+          n.id === id ? { ...n, body: removeImageMarker(n.body, "pending", localId) } : n,
+        ),
+      );
+      setMessage(error instanceof Error ? error.message : "Could not add the image.");
+    } finally {
+      setUploading((n) => n - 1);
+      setPreviews((current) => {
+        const next = new Map(current);
+        next.delete(localId);
+        return next;
+      });
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function removeImage(notebookId: string, imageId: string) {
+    setRemovingImage(null);
+    if (viewing?.id === imageId) setViewing(null);
+
+    // Leave the cursor where the image was: the end of the text before it.
+    const notebook = notebooks.find((n) => n.id === notebookId);
+    if (notebook) {
+      const blocks = parseBody(notebook.body);
+      const at = blocks.findIndex((b) => b.kind === "image" && b.id === imageId);
+      const before = blocks[at - 1];
+      if (at > 0 && before.kind === "text") {
+        const textIndex = blocks.slice(0, at).filter((b) => b.kind === "text").length - 1;
+        focusRef.current = { textIndex, pos: before.text.length };
+      }
+    }
+
+    change(notebookId, (n) => ({
+      body: removeImageMarker(n.body, "image", imageId),
+      images: n.images.filter((i) => i.id !== imageId),
+    }));
+    const response = await fetch(`/api/notebooks/${notebookId}/images/${imageId}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    if (!response?.ok) {
+      setMessage("The image is out of the notes, but its file could not be deleted.");
+    }
+  }
+
+  /** The end of the notes, for drops outside them and the button with no cursor placed. */
+  function endOfNotes(body: string): Caret {
+    const blocks = parseBody(body);
+    const last = blocks[blocks.length - 1];
+    const length = last.kind === "text" ? last.text.length : 0;
+    const textIndex = blocks.filter((b) => b.kind === "text").length - 1;
+    return { textIndex, start: length, end: length };
+  }
+
+  function onDrop(e: DragEvent) {
+    setDragging(false);
+    if (!selected || !e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    insertFiles(endOfNotes(selected.body), Array.from(e.dataTransfer.files));
+  }
+
+  // Close the full-size view with Escape.
+  useEffect(() => {
+    if (!viewing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewing(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewing]);
+
   useEffect(() => {
     if (!nameNext.current) return;
     nameNext.current = false;
@@ -201,7 +393,7 @@ export function Notebooks({
                     {n.title.trim() || "Untitled notebook"}
                   </span>
                   <span className="block truncate text-xs text-parchment-dim/70">
-                    {firstLine(n.body) || "Empty"}
+                    {summary(n)}
                   </span>
                 </button>
               </li>
@@ -211,7 +403,27 @@ export function Notebooks({
       </aside>
 
       {selected ? (
-        <section className="rounded-xl border border-ink-600/70 bg-ink-800/60">
+        <section
+          onDragOver={(e) => {
+            if (!e.dataTransfer.types.includes("Files")) return;
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+          }}
+          onDrop={onDrop}
+          className={
+            dragging
+              ? "relative rounded-xl border border-ember bg-ink-800/60 ring-2 ring-ember/40"
+              : "relative rounded-xl border border-ink-600/70 bg-ink-800/60"
+          }
+        >
+          {dragging ? (
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 rounded-t-xl bg-ember py-2 text-center text-sm font-medium text-ink-900">
+              Drop on the notes to put images there, or anywhere else to add them at the end
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-3 border-b border-ink-600/60 px-5 py-3 text-sm">
             <SaveBadge state={state} />
             {message ? <span className="text-parchment-dim">{message}</span> : null}
@@ -225,7 +437,7 @@ export function Notebooks({
               </button>
             ) : null}
             <span className="ml-auto text-xs text-parchment-dim">
-              {wordCount(selected.body)} words · edited{" "}
+              {wordCount(plainText(selected.body))} words · edited{" "}
               {new Date(selected.updatedAt).toLocaleString("en-GB", {
                 dateStyle: "medium",
                 timeStyle: "short",
@@ -243,13 +455,50 @@ export function Notebooks({
               aria-label="Notebook title"
               className="w-full bg-transparent font-[family-name:var(--font-display)] text-2xl text-parchment outline-none placeholder:text-parchment-dim/40"
             />
-            <textarea
-              value={selected.body}
-              maxLength={BODY_MAX}
-              onChange={(e) => edit({ body: e.target.value })}
-              placeholder="Session notes, NPCs, debts, rumours…"
-              aria-label="Notes"
-              className="mt-3 min-h-[60vh] w-full resize-y rounded-md border border-ink-600/70 bg-ink-900/60 p-4 text-[15px] leading-7 text-parchment outline-none placeholder:text-parchment-dim/40 focus:border-ember/60"
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={state === "stale"}
+                className="rounded-md border border-ink-500 px-2.5 py-1 text-parchment hover:border-ember disabled:opacity-50"
+              >
+                + Image
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ALLOWED_IMAGE_TYPES.join(",")}
+                multiple
+                hidden
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  insertFiles(caretRef.current ?? endOfNotes(selected.body), files);
+                }}
+              />
+              <span className="text-parchment-dim/60">
+                {uploading > 0
+                  ? `Uploading ${uploading} image${uploading === 1 ? "" : "s"}…`
+                  : "Goes in at the cursor. You can also paste or drop images into the notes."}
+              </span>
+            </div>
+
+            <NoteBody
+              body={selected.body}
+              images={selected.images}
+              previews={previews}
+              readOnly={state === "stale"}
+              caretRef={caretRef}
+              focusRef={focusRef}
+              removing={removingImage}
+              onTextChange={(textIndex, text) =>
+                change(selected.id, (n) => ({ body: replaceText(n.body, textIndex, text) }))
+              }
+              onInsertFiles={insertFiles}
+              onAskRemove={setRemovingImage}
+              onCancelRemove={() => setRemovingImage(null)}
+              onRemove={(imageId) => removeImage(selected.id, imageId)}
+              onView={setViewing}
             />
 
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -291,8 +540,99 @@ export function Notebooks({
           character wants to remember.
         </section>
       )}
+
+      {viewing ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={viewing.fileName}
+          onClick={() => setViewing(null)}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-ink-900/90 p-6"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={`/api/files/${viewing.fileId}`}
+            alt={viewing.fileName}
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] max-w-full rounded-md object-contain shadow-2xl"
+          />
+          <div className="flex items-center gap-4 text-sm text-parchment-dim">
+            <span className="truncate">{viewing.fileName}</span>
+            <a
+              href={`/api/files/${viewing.fileId}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-ember hover:underline"
+            >
+              Open original
+            </a>
+            <button type="button" className="hover:text-parchment">
+              Close
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** Swaps the text of one text block (counting text blocks only). */
+function replaceText(body: string, textIndex: number, text: string) {
+  let seen = -1;
+  const blocks = parseBody(body).map((block): NoteBlock => {
+    if (block.kind !== "text") return block;
+    seen += 1;
+    return seen === textIndex ? { kind: "text", text } : block;
+  });
+  return serializeBlocks(blocks);
+}
+
+/**
+ * Splits a text block at the cursor and puts placeholders for new images
+ * there, replacing any selected text. The image is a line of its own, so one
+ * line break either side of it is folded into it.
+ */
+function insertMarkers(body: string, at: Caret, localIds: string[]) {
+  let seen = -1;
+  const blocks = parseBody(body).flatMap((block): NoteBlock[] => {
+    if (block.kind !== "text") return [block];
+    seen += 1;
+    if (seen !== at.textIndex) return [block];
+    const before = block.text.slice(0, at.start).replace(/\n$/, "");
+    const after = block.text.slice(at.end).replace(/^\n/, "");
+    return [
+      { kind: "text", text: before },
+      ...localIds.map((id): NoteBlock => ({ kind: "image", id, pending: true })),
+      { kind: "text", text: after },
+    ];
+  });
+  return serializeBlocks(blocks);
+}
+
+/** Reads an image's pixel size in the browser, so the server needs no decoder. */
+function naturalSize(file: File): Promise<[number, number]> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      resolve([img.naturalWidth, img.naturalHeight]);
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      resolve([0, 0]);
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  });
+}
+
+/** The sidebar line under a title: its first line of notes, then how many images. */
+function summary(notebook: NotebookView) {
+  const count = notebook.images.length;
+  const parts = [firstLine(plainText(notebook.body))];
+  if (count > 0) parts.push(`${count} image${count === 1 ? "" : "s"}`);
+  return parts.filter(Boolean).join(" · ") || "Empty";
 }
 
 function firstLine(text: string) {

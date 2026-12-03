@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { BODY_MAX, TITLE_MAX, toNotebookView } from "@/lib/notebooks";
+import { BODY_MAX, TITLE_MAX, notebookInclude, toNotebookView } from "@/lib/notebooks";
+import { deleteFileIfOrphaned } from "@/lib/storage";
 
 export async function PATCH(
   request: Request,
@@ -49,6 +50,7 @@ export async function PATCH(
       title: typeof body.title === "string" ? body.title.slice(0, TITLE_MAX) : undefined,
       body: text,
     },
+    include: notebookInclude,
   });
   return NextResponse.json(toNotebookView(updated));
 }
@@ -58,6 +60,12 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Images cascade with the notebook, but their bytes do not, so collect the ids first.
+  const images = await prisma.notebookImage.findMany({
+    where: { notebookId: id },
+    select: { fileId: true },
+  });
   await prisma.notebook.deleteMany({ where: { id } });
+  for (const { fileId } of images) await deleteFileIfOrphaned(fileId);
   return NextResponse.json({ ok: true });
 }

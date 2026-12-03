@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { toNotebookView } from "@/lib/notebooks";
+import { notebookInclude, toNotebookView } from "@/lib/notebooks";
 import { Notebooks } from "@/components/Notebooks";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export default async function CharacterNotebooksPage({
       id: true,
       displayName: true,
       owner: true,
-      notebooks: { orderBy: { createdAt: "desc" } },
+      notebooks: { orderBy: { createdAt: "desc" }, include: notebookInclude },
     },
   });
   if (!character) notFound();

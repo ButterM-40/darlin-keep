@@ -168,6 +168,7 @@ model StoredFile {
   documents  Document[]
   boardItems BoardItem[]
   portraits  Character[] @relation("CharacterPortrait")
+  notebookImages NotebookImage[]
 }
 
 /// One image pinned to a board, at the position and size it was left.
@@ -231,8 +232,21 @@ model Notebook {
   body        String    @default("")
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
+  images      NotebookImage[]
 
   @@index([characterId, createdAt])
+}
+
+/// An image added to a notebook, shown under its notes in the order added.
+model NotebookImage {
+  id         String     @id @default(cuid())
+  notebookId String
+  notebook   Notebook   @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+  fileId     String
+  file       StoredFile @relation(fields: [fileId], references: [id])
+  createdAt  DateTime   @default(now())
+
+  @@index([notebookId, createdAt])
 }
 
 /// A theme the party saved. The built-in themes live in lib/themes.ts and are

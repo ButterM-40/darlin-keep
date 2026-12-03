@@ -97,11 +97,20 @@ export async function renderCharacterPdf(id: string, flatten: boolean) {
   return { bytes, displayName: character.displayName };
 }
 
-/** Deletes a character and, once nothing else uses it, its portrait. */
+/** Deletes a character and, once nothing else uses them, its portrait and notebook images. */
 export async function deleteCharacter(id: string) {
+  // Notebook images cascade with the character, but their bytes do not, so
+  // collect the ids first.
+  const images = await prisma.notebookImage.findMany({
+    where: { notebook: { characterId: id } },
+    select: { fileId: true },
+  });
   const { portraitFileId } = await prisma.character.delete({
     where: { id },
     select: { portraitFileId: true },
   });
-  if (portraitFileId) await deleteFileIfOrphaned(portraitFileId);
+  const fileIds = [portraitFileId, ...images.map((i) => i.fileId)].filter(
+    (fileId): fileId is string => Boolean(fileId),
+  );
+  for (const fileId of fileIds) await deleteFileIfOrphaned(fileId);
 }
