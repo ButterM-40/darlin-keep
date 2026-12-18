@@ -2,12 +2,15 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { BODY_MAX, TITLE_MAX, notebookInclude, toNotebookView } from "@/lib/notebooks";
 import { deleteFileIfOrphaned } from "@/lib/storage";
+import { notebookHidden } from "@/lib/campaigns";
 
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await notebookHidden(id)) return new Response("Not found", { status: 404 });
   const body = (await request.json()) as {
     title?: unknown;
     body?: unknown;
@@ -60,6 +63,8 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await notebookHidden(id)) return new Response("Not found", { status: 404 });
   // Images cascade with the notebook, but their bytes do not, so collect the ids first.
   const images = await prisma.notebookImage.findMany({
     where: { notebookId: id },

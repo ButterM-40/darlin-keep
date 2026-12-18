@@ -8,6 +8,7 @@ import {
   formatBytes,
 } from "@/lib/documents";
 import { putFile } from "@/lib/storage";
+import { documentHidden } from "@/lib/campaigns";
 
 /** Pins one or more images onto a board. */
 export async function POST(
@@ -15,6 +16,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await documentHidden(id)) return new Response("Not found", { status: 404 });
 
   const board = await prisma.document.findUnique({
     where: { id },

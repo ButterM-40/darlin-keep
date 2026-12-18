@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { characterHidden } from "@/lib/campaigns";
+import { PrivateNotice } from "@/components/SessionLock";
 import { notebookInclude, toNotebookView } from "@/lib/notebooks";
 import { Notebooks } from "@/components/Notebooks";
 
@@ -26,6 +28,7 @@ export default async function CharacterNotebooksPage({
     },
   });
   if (!character) notFound();
+  if (await characterHidden(character.id)) return <PrivateNotice />;
 
   return (
     <div className="mx-auto max-w-5xl">

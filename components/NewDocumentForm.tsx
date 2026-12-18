@@ -144,7 +144,7 @@ export function NewDocumentForm({
       <label className="flex items-start gap-2.5 text-sm">
         <input type="checkbox" name="shared" className="mt-0.5 accent-ember" />
         <span>
-          <span className="text-parchment">Share with every campaign</span>
+          <span className="text-parchment">Share with every session</span>
           <span className="block text-xs text-parchment-dim">
             Otherwise it only shows up in {campaignName}.
           </span>

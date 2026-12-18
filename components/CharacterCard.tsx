@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Web } from "@/components/Decorations";
 import type { OwnerOption } from "@/components/WhoAmI";
+import { houseTitle } from "@/lib/houses";
 import { UNNAMED, type CharacterSummary } from "@/lib/roles";
 import type { Status } from "@/lib/status";
 import type { CardStyle } from "@/lib/themes";
@@ -11,6 +12,8 @@ export interface RosterCharacter {
   id: string;
   displayName: string;
   status: Status;
+  /** The house they are sworn to in this session. */
+  house: { id: string; name: string } | null;
   summary: CharacterSummary;
   templateName: string;
   owner: { id: string; name: string; color: string | null };
@@ -69,6 +72,9 @@ export function CharacterCard({
     </h3>
   );
   const factsLine = facts ? <p className="truncate text-sm text-parchment-dim">{facts}</p> : null;
+  const houseLine = character.house ? (
+    <p className="truncate text-xs text-gold/80">{houseTitle(character.house.name)}</p>
+  ) : null;
   const elsewhereLine = character.elsewhere.length ? (
     <p className="truncate text-xs text-parchment-dim/60">
       Also in {character.elsewhere.join(", ")}
@@ -129,6 +135,7 @@ export function CharacterCard({
           <span className="min-w-0">
             {heading}
             {factsLine}
+            {houseLine}
             {elsewhereLine}
           </span>
         </Link>
@@ -137,6 +144,7 @@ export function CharacterCard({
           {style === "banner" ? portrait : null}
           {heading}
           {factsLine}
+          {houseLine}
           {elsewhereLine}
         </Link>
       )}
@@ -169,7 +177,7 @@ export function CharacterCard({
           onClick={onRemove}
           title={
             character.elsewhere.length
-              ? "Take off this campaign's roster. The sheet stays."
+              ? "Take off this session's roster. The sheet stays."
               : "Delete this character and their sheet."
           }
           className="shrink-0 rounded-md px-1.5 py-1 text-xs text-parchment-dim/40 opacity-0 transition hover:text-blood focus:opacity-100 group-hover:opacity-100"

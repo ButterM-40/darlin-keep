@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CampaignSwitcher } from "@/components/CampaignSwitcher";
 import { Decorations, Pumpkin } from "@/components/Decorations";
+import { SessionSwitcher } from "@/components/SessionSwitcher";
 import { WhoAmI } from "@/components/WhoAmI";
-import { getCurrentCampaign, listCampaigns } from "@/lib/campaigns";
+import { getCurrentCampaign, getDefaultCampaign, listCampaigns } from "@/lib/campaigns";
 import { prisma } from "@/lib/db";
 import { getActiveTheme } from "@/lib/themeStore";
 import { googleFontsHref, themeCss } from "@/lib/themes";
@@ -19,11 +19,12 @@ export const metadata: Metadata = {
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const [owners, { theme }, campaigns, campaign] = await Promise.all([
+  const [owners, { theme }, campaigns, campaign, party] = await Promise.all([
     prisma.owner.findMany({ orderBy: { name: "asc" } }),
     getActiveTheme(),
     listCampaigns(),
     getCurrentCampaign(),
+    getDefaultCampaign(),
   ]);
   const fontHref = googleFontsHref([theme.font]);
 
@@ -58,6 +59,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <Link className="hover:text-parchment" href="/">
                 Roster
               </Link>
+              <Link className="hover:text-parchment" href="/houses">
+                Houses
+              </Link>
               <Link className="hover:text-parchment" href="/templates">
                 Sheets
               </Link>
@@ -72,9 +76,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               </Link>
             </nav>
             <div className="ml-auto flex items-center gap-3">
-              <CampaignSwitcher
+              <SessionSwitcher
                 campaigns={campaigns.length ? campaigns : [campaign]}
                 currentId={campaign.id}
+                defaultId={party?.defaultCampaignId ?? null}
               />
               <WhoAmI owners={owners} />
             </div>

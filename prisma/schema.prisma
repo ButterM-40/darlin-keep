@@ -25,7 +25,13 @@ model Template {
   pageSizes  Json
   fields     TemplateField[]
   characters Character[]
+  /// Set when uploaded inside a private session, which then hides it from
+  /// anyone without the password. Null means every session shares it.
+  campaignId String?
+  campaign   Campaign?       @relation(fields: [campaignId], references: [id], onDelete: SetNull)
   createdAt  DateTime        @default(now())
+
+  @@index([campaignId])
 }
 
 /// One widget of one AcroForm field, with geometry already converted to a
@@ -58,6 +64,7 @@ model Owner {
   color      String?
   characters Character[]
   documents  Document[]
+  houses     House[]
 }
 
 model Character {
@@ -76,6 +83,8 @@ model Character {
   values         Json
   blacksmith     Blacksmith?
   notebooks      Notebook[]
+  headOf         House[]          @relation("HouseHead")
+  keeperOf       House[]          @relation("HouseKeeper")
   /// Optional picture for the roster card. No picture, no picture slot.
   portraitFileId String?
   portrait       StoredFile?      @relation("CharacterPortrait", fields: [portraitFileId], references: [id], onDelete: SetNull)
@@ -85,14 +94,18 @@ model Character {
   @@index([ownerId])
 }
 
-/// A campaign the party plays. They all share one world, so the same
-/// character can turn up in several.
+/// A session the party plays (called a campaign in older code). They all
+/// share one world, so the same character can turn up in several.
 model Campaign {
-  id        String           @id @default(cuid())
-  name      String           @unique
-  members   CampaignMember[]
-  documents Document[]
-  createdAt DateTime         @default(now())
+  id           String           @id @default(cuid())
+  name         String           @unique
+  /// scrypt "salt:hash" when the session is private, null when it is open.
+  passwordHash String?
+  members      CampaignMember[]
+  documents    Document[]
+  houses       House[]
+  templates    Template[]
+  createdAt    DateTime         @default(now())
 }
 
 /// A character's place in one campaign. Status lives here rather than on the
@@ -104,10 +117,46 @@ model CampaignMember {
   characterId String
   character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
   status      Status    @default(ALIVE)
+  /// The house they are sworn to in this session, if any.
+  houseId     String?
+  house       House?    @relation(fields: [houseId], references: [id], onDelete: SetNull)
   joinedAt    DateTime  @default(now())
 
   @@id([campaignId, characterId])
   @@index([characterId])
+  @@index([houseId])
+}
+
+/// A player's house in one session, after the Blood and Silver house roll.
+/// Members are the session's roster rows pointing here; Strength, Living,
+/// Rank, capacity and boon slots are worked out from them, never stored.
+model House {
+  id         String           @id @default(cuid())
+  campaignId String
+  campaign   Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  name       String
+  words      String           @default("")
+  /// The player who runs the house.
+  ownerId    String?
+  owner      Owner?           @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  headId     String?
+  head       Character?       @relation("HouseHead", fields: [headId], references: [id], onDelete: SetNull)
+  keeperId   String?
+  keeper     Character?       @relation("HouseKeeper", fields: [keeperId], references: [id], onDelete: SetNull)
+  virtue     String           @default("")
+  taboo      String           @default("")
+  honor      Int              @default(0)
+  shame      Int              @default(0)
+  /// Silver pieces.
+  treasury   Int              @default(0)
+  /// [{ earned, name, effect }], sanitised by lib/houses.ts.
+  boons      Json             @default("[]")
+  notes      String           @default("")
+  members    CampaignMember[]
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  @@unique([campaignId, name])
 }
 
 /// What a document actually is. A PDF and a board hold uploaded bytes; a link
@@ -279,4 +328,9 @@ model PartySettings {
   seasonal  Boolean @default(true)
   /// How characters with a picture are drawn: avatar, banner or portrait.
   cardStyle String  @default("banner")
+  /// The session everyone lands on, set by whoever pressed "Make default".
+  defaultCampaignId String?
+  /// When it was set. A browser that picked a session before this follows
+  /// the new default; one that picked after keeps its own choice.
+  defaultSetAt      DateTime?
 }

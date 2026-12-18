@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES, formatBytes } from "@/lib/documents";
 import { toNotebookImageView } from "@/lib/notebooks";
 import { putFile } from "@/lib/storage";
+import { notebookHidden } from "@/lib/campaigns";
 
 /**
  * Adds one or more images to a notebook. Like a portrait, an image is not a
@@ -14,6 +15,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await notebookHidden(id)) return new Response("Not found", { status: 404 });
   const notebook = await prisma.notebook.findUnique({ where: { id }, select: { id: true } });
   if (!notebook) return NextResponse.json({ error: "Not found." }, { status: 404 });
 

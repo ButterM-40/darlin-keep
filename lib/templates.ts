@@ -8,12 +8,15 @@ export interface CreateTemplateInput {
   bytes: Uint8Array;
   /** Strip any values first, so a filled sheet can seed a blank template. */
   blank: boolean;
+  /** The private session it was uploaded in, or null to share it. */
+  campaignId: string | null;
 }
 
 export async function createTemplate({
   name,
   bytes,
   blank,
+  campaignId,
 }: CreateTemplateInput) {
   const pdfBytes = blank ? await blankTemplate(bytes) : bytes;
   const scan = await scanTemplate(pdfBytes);
@@ -27,6 +30,7 @@ export async function createTemplate({
   return prisma.template.create({
     data: {
       name,
+      campaignId,
       pdf: Buffer.from(pdfBytes),
       pageCount: scan.pageCount,
       pageSizes: scan.pageSizes as unknown as Prisma.InputJsonValue,

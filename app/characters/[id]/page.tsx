@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { characterHidden } from "@/lib/campaigns";
+import { PrivateNotice } from "@/components/SessionLock";
 import { asFieldValues } from "@/lib/characters";
 import { PortraitPicker } from "@/components/PortraitPicker";
 import { PortraitShowcase } from "@/components/PortraitShowcase";
@@ -33,6 +35,7 @@ export default async function EditCharacterPage({
   });
 
   if (!character) notFound();
+  if (await characterHidden(character.id)) return <PrivateNotice />;
 
   const pageSizes = character.template.pageSizes as unknown as PageSize[];
   const fields: EditorField[] = character.template.fields.map((f) => ({

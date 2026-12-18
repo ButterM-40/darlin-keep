@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { createTemplate } from "@/lib/templates";
+import { uploadSessionId, visibleTemplateWhere } from "@/lib/campaigns";
 
 export async function GET() {
   const templates = await prisma.template.findMany({
+    where: await visibleTemplateWhere(),
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -31,7 +33,12 @@ export async function POST(request: Request) {
 
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const template = await createTemplate({ name, bytes, blank });
+    const template = await createTemplate({
+      name,
+      bytes,
+      blank,
+      campaignId: await uploadSessionId(),
+    });
     return NextResponse.json({
       id: template.id,
       name: template.name,

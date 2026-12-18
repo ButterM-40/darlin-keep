@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { deleteFileIfOrphaned } from "@/lib/storage";
+import { documentHidden } from "@/lib/campaigns";
 
 /** Saves where an image was left, or its caption. */
 export async function PATCH(
@@ -8,6 +9,8 @@ export async function PATCH(
   context: { params: Promise<{ id: string; itemId: string }> },
 ) {
   const { id, itemId } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await documentHidden(id)) return new Response("Not found", { status: 404 });
   const body = (await request.json()) as {
     x?: number;
     y?: number;
@@ -39,6 +42,8 @@ export async function DELETE(
   context: { params: Promise<{ id: string; itemId: string }> },
 ) {
   const { id, itemId } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await documentHidden(id)) return new Response("Not found", { status: 404 });
 
   const item = await prisma.boardItem.findFirst({
     where: { id: itemId, documentId: id },

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { getCurrentCampaign } from "@/lib/campaigns";
+import { getCurrentCampaign, visibleTemplateWhere } from "@/lib/campaigns";
+import { SessionLocked } from "@/components/SessionLock";
 import { NewCharacterForm } from "@/components/NewCharacterForm";
 
 export const dynamic = "force-dynamic";
@@ -9,11 +10,13 @@ export default async function NewCharacterPage() {
   const [owners, templates, campaign] = await Promise.all([
     prisma.owner.findMany({ orderBy: { name: "asc" } }),
     prisma.template.findMany({
+      where: await visibleTemplateWhere(),
       orderBy: { createdAt: "desc" },
       select: { id: true, name: true, _count: { select: { fields: true } } },
     }),
     getCurrentCampaign(),
   ]);
+  if (campaign.locked) return <SessionLocked sessionId={campaign.id} name={campaign.name} />;
 
   return (
     <div className="mx-auto max-w-md">
@@ -24,7 +27,7 @@ export default async function NewCharacterPage() {
         New character
       </h1>
       <p className="mb-6 mt-1 text-sm text-parchment-dim">
-        Joins the {campaign.name} roster. You can bring them into other campaigns later.
+        Joins the {campaign.name} roster. You can bring them into other sessions later.
       </p>
 
       {templates.length === 0 ? (

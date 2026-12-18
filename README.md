@@ -160,6 +160,10 @@ and nothing else; everything reads files through `/api/files/[id]` and refers to
 
 - **No logins, by choice.** Anyone with the link can edit or delete anything; the owner label is
   just a label. If the URL ever gets out, a shared password in `middleware.ts` is the cheap fix.
+- **Private sessions are a curtain, not a vault.** A session with a password hides its roster,
+  houses, documents and forge until the password is entered, and the browser remembers it in an
+  httpOnly cookie. Character PDFs, uploaded files and the edit APIs answer 404 to a browser
+  without the password, unless the character or file is also in a session it can see.
 - **Text encoding.** PDF appearances are generated with Helvetica, which covers Latin-1. Smart
   quotes and dashes are folded to ASCII and anything else becomes `?`, so a stray character can
   never fail a whole sheet. For other scripts, embed a Unicode TTF with `@pdf-lib/fontkit` in

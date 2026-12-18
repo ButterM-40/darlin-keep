@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { readValues } from "@/lib/pdf/fillTemplate";
-import { getCurrentCampaign } from "@/lib/campaigns";
+import { getCurrentCampaign, templateHidden } from "@/lib/campaigns";
 import { createCharacter } from "@/lib/characters";
 import { isStatus } from "@/lib/status";
 
@@ -11,6 +11,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await templateHidden(id)) return new Response("Not found", { status: 404 });
   const form = await request.formData();
   const file = form.get("pdf");
   const ownerId = String(form.get("ownerId") ?? "");

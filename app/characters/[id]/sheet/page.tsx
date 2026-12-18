@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { characterHidden } from "@/lib/campaigns";
+import { PrivateNotice } from "@/components/SessionLock";
 import { PdfViewer } from "@/components/PdfViewer";
 import { PortraitShowcase, PortraitThumb } from "@/components/PortraitShowcase";
 import type { PageSize } from "@/components/SheetSurface";
@@ -29,6 +31,7 @@ export default async function CharacterSheetPage({
   });
 
   if (!character) notFound();
+  if (await characterHidden(character.id)) return <PrivateNotice />;
 
   const pageSizes = character.template.pageSizes as unknown as PageSize[];
   const summary = (character.summary ?? {}) as Record<string, string | undefined>;

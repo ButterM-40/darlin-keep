@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
-import { getCurrentCampaign } from "@/lib/campaigns";
+import { getCurrentCampaign, templateHidden, uploadSessionId } from "@/lib/campaigns";
 import { createCharacter, deleteCharacter } from "@/lib/characters";
 import { isStatus } from "@/lib/status";
 import { createTemplate } from "@/lib/templates";
@@ -98,6 +98,7 @@ export async function uploadTemplate(formData: FormData) {
     name,
     bytes: new Uint8Array(await file.arrayBuffer()),
     blank: formData.get("blank") === "on",
+    campaignId: await uploadSessionId(),
   });
   revalidatePath("/templates");
   redirect(`/templates/${template.id}/roles`);
@@ -105,6 +106,7 @@ export async function uploadTemplate(formData: FormData) {
 
 export async function deleteTemplate(formData: FormData) {
   const id = String(formData.get("id"));
+  if (await templateHidden(id)) return;
   const count = await prisma.character.count({ where: { templateId: id } });
   if (count === 0) await prisma.template.delete({ where: { id } });
   revalidatePath("/templates");

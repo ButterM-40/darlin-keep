@@ -2,15 +2,18 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { deleteTemplate } from "@/app/actions";
 import { ROLES } from "@/lib/roles";
+import { visibleTemplateWhere } from "@/lib/campaigns";
 
 export const dynamic = "force-dynamic";
 
 export default async function TemplatesPage() {
   const templates = await prisma.template.findMany({
+    where: await visibleTemplateWhere(),
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
       name: true,
+      campaign: { select: { name: true } },
       pageCount: true,
       createdAt: true,
       fields: { where: { role: { not: null } }, select: { role: true } },
@@ -57,6 +60,14 @@ export default async function TemplatesPage() {
                   <h2 className="font-[family-name:var(--font-display)] text-lg text-parchment">
                     {template.name}
                   </h2>
+                  {template.campaign ? (
+                    <span
+                      title="Uploaded in a private session; only people with its password see it"
+                      className="rounded-full bg-gold/15 px-2 py-0.5 text-[11px] text-gold"
+                    >
+                      🔒 {template.campaign.name}
+                    </span>
+                  ) : null}
                   <span className="text-xs text-parchment-dim">
                     {template._count.fields} fields · {template.pageCount} page
                     {template.pageCount === 1 ? "" : "s"} · {template._count.characters}{" "}

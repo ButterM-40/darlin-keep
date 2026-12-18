@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { deriveDisplay, isRoleKey } from "@/lib/roles";
 import { asFieldValues } from "@/lib/characters";
 import type { Prisma } from "@/lib/generated/prisma/client";
+import { templateHidden } from "@/lib/campaigns";
 
 /** Body: { roles: { [roleKey]: fieldId | null } } */
 export async function PATCH(
@@ -10,6 +11,8 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await templateHidden(id)) return new Response("Not found", { status: 404 });
   const body = (await request.json()) as { roles?: Record<string, string | null> };
   const roles = body.roles ?? {};
 

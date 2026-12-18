@@ -4,7 +4,9 @@ import { getCurrentCampaign } from "@/lib/campaigns";
 import { createBlacksmith, listBlacksmiths } from "@/lib/blacksmiths";
 
 export async function GET() {
-  return NextResponse.json(await listBlacksmiths((await getCurrentCampaign()).id));
+  const campaign = await getCurrentCampaign();
+  if (campaign.locked) return NextResponse.json([]);
+  return NextResponse.json(await listBlacksmiths(campaign.id));
 }
 
 /** Makes an existing character a blacksmith. */

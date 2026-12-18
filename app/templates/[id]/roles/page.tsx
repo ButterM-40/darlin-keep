@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { templateHidden } from "@/lib/campaigns";
 import { RolePicker, type PickerField } from "@/components/RolePicker";
 import { ImportCharacter } from "@/components/ImportCharacter";
 import type { PageSize } from "@/components/SheetSurface";
@@ -13,6 +14,7 @@ export default async function TemplateRolesPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (await templateHidden(id)) notFound();
 
   const [template, owners] = await Promise.all([
     prisma.template.findUnique({

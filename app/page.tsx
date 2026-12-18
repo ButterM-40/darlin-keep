@@ -2,6 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { getCurrentCampaign } from "@/lib/campaigns";
+import { SessionLocked } from "@/components/SessionLock";
 import { getPartyLook } from "@/lib/themeStore";
 import { RosterBoard } from "@/components/RosterBoard";
 import type { RosterCharacter } from "@/components/CharacterCard";
@@ -13,7 +14,11 @@ const rosterInclude = {
   owner: true,
   template: { select: { name: true } },
   campaigns: {
-    select: { status: true, campaign: { select: { id: true, name: true } } },
+    select: {
+      status: true,
+      campaign: { select: { id: true, name: true } },
+      house: { select: { id: true, name: true } },
+    },
     orderBy: { campaign: { createdAt: "asc" } },
   },
 } satisfies Prisma.CharacterInclude;
@@ -22,7 +27,8 @@ type RosterRow = Prisma.CharacterGetPayload<{ include: typeof rosterInclude }>;
 
 export default async function RosterPage() {
   const campaign = await getCurrentCampaign();
-  const [characters, others, owners, templateCount, look] = await Promise.all([
+  if (campaign.locked) return <SessionLocked sessionId={campaign.id} name={campaign.name} />;
+  const [characters, others, owners, templateCount, look, houses] = await Promise.all([
     prisma.character.findMany({
       where: { campaigns: { some: { campaignId: campaign.id } } },
       orderBy: { updatedAt: "desc" },
@@ -37,6 +43,11 @@ export default async function RosterPage() {
     prisma.owner.findMany({ orderBy: { name: "asc" } }),
     prisma.template.count(),
     getPartyLook(),
+    prisma.house.findMany({
+      where: { campaignId: campaign.id },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, owner: { select: { color: true } } },
+    }),
   ]);
 
   if (templateCount === 0) {
@@ -44,11 +55,12 @@ export default async function RosterPage() {
   }
 
   function toRoster(character: RosterRow): RosterCharacter {
+    const here = character.campaigns.find((m) => m.campaign.id === campaign.id);
     return {
       id: character.id,
       displayName: character.displayName,
-      status:
-        character.campaigns.find((m) => m.campaign.id === campaign.id)?.status ?? "ALIVE",
+      status: here?.status ?? "ALIVE",
+      house: here?.house ?? null,
       summary: (character.summary ?? {}) as CharacterSummary,
       templateName: character.template.name,
       owner: character.owner,
@@ -67,6 +79,7 @@ export default async function RosterPage() {
       initialCharacters={characters.map(toRoster)}
       others={others.map(toRoster)}
       owners={owners}
+      houses={houses.map((h) => ({ id: h.id, name: h.name, color: h.owner?.color ?? null }))}
       cardStyle={look.cardStyle}
     />
   );

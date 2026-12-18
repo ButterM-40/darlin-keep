@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentCampaign } from "@/lib/campaigns";
+import { SessionLocked } from "@/components/SessionLock";
 import { NewDocumentForm } from "@/components/NewDocumentForm";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,7 @@ export default async function NewDocumentPage() {
     prisma.owner.findMany({ orderBy: { name: "asc" } }),
     getCurrentCampaign(),
   ]);
+  if (campaign.locked) return <SessionLocked sessionId={campaign.id} name={campaign.name} />;
 
   return (
     <div className="mx-auto max-w-lg">

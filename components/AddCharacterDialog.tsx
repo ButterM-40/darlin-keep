@@ -134,7 +134,7 @@ export function AddCharacterDialog({
             {sources.length > 1 ? (
               <div
                 role="group"
-                aria-label="Campaign"
+                aria-label="Session"
                 className="flex flex-wrap gap-1.5 px-5 pt-4"
               >
                 {[ALL, ...sources].map((source) => (
@@ -149,7 +149,7 @@ export function AddCharacterDialog({
                         : "rounded-full border border-ink-500 px-3 py-1 text-xs text-parchment-dim hover:border-ember/60 hover:text-parchment"
                     }
                   >
-                    {source === ALL ? "All" : source === NO_CAMPAIGN ? "No campaign" : source}
+                    {source === ALL ? "All" : source === NO_CAMPAIGN ? "No session" : source}
                   </button>
                 ))}
               </div>
@@ -160,7 +160,7 @@ export function AddCharacterDialog({
                 <input
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search by name, player or campaign"
+                  placeholder="Search by name, player or session"
                   aria-label="Search characters"
                   className="w-full rounded-md border border-ink-500 bg-ink-900 px-3 py-2 text-sm text-parchment outline-none placeholder:text-parchment-dim/40 focus:border-ember"
                 />
@@ -200,7 +200,7 @@ export function AddCharacterDialog({
                         {character.owner.name} ·{" "}
                         {character.elsewhere.length
                           ? `in ${character.elsewhere.join(", ")}`
-                          : "in no campaign"}
+                          : "in no session"}
                       </span>
                     </span>
                   </button>

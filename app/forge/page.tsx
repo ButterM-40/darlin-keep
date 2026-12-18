@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ForgeFrame } from "@/components/ForgeFrame";
 import { getCurrentCampaign } from "@/lib/campaigns";
+import { SessionLocked } from "@/components/SessionLock";
 
 export const metadata: Metadata = {
   title: "Forge · Darlin Keep",
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
 
 export default async function ForgePage() {
   const campaign = await getCurrentCampaign();
+  if (campaign.locked) return <SessionLocked sessionId={campaign.id} name={campaign.name} />;
 
   return (
     <div className="mx-auto max-w-6xl">

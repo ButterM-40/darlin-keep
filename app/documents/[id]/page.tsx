@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { canSee } from "@/lib/campaigns";
+import { PrivateNotice } from "@/components/SessionLock";
 import { Corkboard, type BoardItemView } from "@/components/Corkboard";
 import { PdfViewer } from "@/components/PdfViewer";
 import type { PageSize } from "@/components/SheetSurface";
@@ -23,6 +25,7 @@ export default async function DocumentPage({
     },
   });
   if (!doc) notFound();
+  if (doc.campaignId && !(await canSee([doc.campaignId]))) return <PrivateNotice />;
 
   return (
     <div className={doc.kind === "BOARD" ? "mx-auto max-w-6xl" : "mx-auto max-w-4xl"}>

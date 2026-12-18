@@ -139,7 +139,7 @@ export function DocumentList({ initial }: { initial: DocumentRow[] }) {
                 ) : null}
                 {doc.shared ? (
                   <span className="rounded-full bg-gold/10 px-1.5 py-0.5 text-gold/80">
-                    All campaigns
+                    All sessions
                   </span>
                 ) : null}
 

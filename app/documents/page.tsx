@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { getCurrentCampaign } from "@/lib/campaigns";
+import { SessionLocked } from "@/components/SessionLock";
 import { DocumentList, type DocumentRow } from "@/components/DocumentList";
 
 export const dynamic = "force-dynamic";
 
 export default async function DocumentsPage() {
   const campaign = await getCurrentCampaign();
+  if (campaign.locked) return <SessionLocked sessionId={campaign.id} name={campaign.name} />;
   const documents = await prisma.document.findMany({
-    // This campaign's own material, plus whatever every campaign shares.
+    // This campaign's own material, plus whatever every session shares.
     where: { OR: [{ campaignId: campaign.id }, { campaignId: null }] },
     orderBy: { updatedAt: "desc" },
     select: {
@@ -47,7 +49,7 @@ export default async function DocumentsPage() {
           </h1>
           <p className="mt-1 text-sm text-parchment-dim">
             Handouts, maps, reference links and image boards for {campaign.name}, plus anything
-            every campaign shares.
+            every session shares.
           </p>
         </div>
         <Link

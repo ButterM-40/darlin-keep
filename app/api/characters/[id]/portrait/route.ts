@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES, formatBytes } from "@/lib/documents";
 import { deleteFileIfOrphaned, putFile } from "@/lib/storage";
+import { characterHidden } from "@/lib/campaigns";
 
 async function find(id: string) {
   return prisma.character.findUnique({
@@ -38,6 +39,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await characterHidden(id)) return new Response("Not found", { status: 404 });
   const existing = await find(id);
   if (!existing) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
@@ -74,6 +77,8 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  // Private session not unlocked here: as if it did not exist.
+  if (await characterHidden(id)) return new Response("Not found", { status: 404 });
   const existing = await find(id);
   if (!existing) return NextResponse.json({ error: "Not found." }, { status: 404 });
 
