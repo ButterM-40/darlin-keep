@@ -48,6 +48,8 @@ export function SessionManager({
   /** Which row is being edited, and how. */
   const [editing, setEditing] = useState<{ id: string; what: "name" | "password" } | null>(null);
   const [draft, setDraft] = useState("");
+  /** The current password, asked for before a private session's can change. */
+  const [currentPassword, setCurrentPassword] = useState("");
   const { confirm, dialog } = useConfirm();
 
   function run(action: () => Promise<{ ok: boolean; error?: string } | void>, after?: () => void) {
@@ -104,14 +106,28 @@ export function SessionManager({
                       () =>
                         edit === "name"
                           ? renameCampaign(session.id, draft)
-                          : setSessionPassword(session.id, draft),
+                          : setSessionPassword(session.id, currentPassword, draft),
                       () => setEditing(null),
                     );
                   }}
                 >
+                  {edit === "password" && session.private ? (
+                    <input
+                      autoFocus
+                      type="password"
+                      value={currentPassword}
+                      onChange={(event) => setCurrentPassword(event.target.value)}
+                      aria-label="Current password"
+                      placeholder="Current password"
+                      autoComplete="current-password"
+                      maxLength={200}
+                      className={INPUT}
+                    />
+                  ) : null}
                   <input
-                    autoFocus
+                    autoFocus={!(edit === "password" && session.private)}
                     type={edit === "password" ? "password" : "text"}
+                    autoComplete={edit === "password" ? "new-password" : undefined}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
                     aria-label={edit === "name" ? "Session name" : "New password"}
@@ -127,7 +143,9 @@ export function SessionManager({
                   />
                   <button
                     type="submit"
-                    disabled={pending}
+                    disabled={
+                      pending || (edit === "password" && session.private && !currentPassword)
+                    }
                     className="rounded-md bg-ember px-3 py-1 text-sm font-medium text-ink-900 disabled:opacity-50"
                   >
                     {edit === "password" && !draft.trim() && session.private
@@ -206,6 +224,7 @@ export function SessionManager({
                         onClick={() => {
                           setEditing({ id: session.id, what: "password" });
                           setDraft("");
+                          setCurrentPassword("");
                         }}
                         className={QUIET}
                       >

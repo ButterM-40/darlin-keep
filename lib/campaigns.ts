@@ -115,6 +115,15 @@ function passwordMatches(password: string, stored: string): boolean {
   return timingSafeEqual(actual, expected);
 }
 
+/** Whether this is the session's current password. False for an open session. */
+export async function checkSessionPassword(id: string, password: string): Promise<boolean> {
+  const row = await prisma.campaign.findUnique({
+    where: { id },
+    select: { passwordHash: true },
+  });
+  return Boolean(row?.passwordHash && passwordMatches(password, row.passwordHash));
+}
+
 /**
  * What the unlock cookie holds. Derived from the stored hash, which never
  * leaves the server, so it cannot be forged; changing the password changes

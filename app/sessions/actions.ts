@@ -3,7 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { hashPassword, isUnlocked, rememberCampaign, unlockCampaign } from "@/lib/campaigns";
+import {
+  checkSessionPassword,
+  hashPassword,
+  isUnlocked,
+  rememberCampaign,
+  unlockCampaign,
+} from "@/lib/campaigns";
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -85,11 +91,21 @@ export async function unlockSession(id: string, password: string): Promise<Resul
 
 /**
  * Sets, changes or (with an empty password) removes a session's password.
- * Only from a browser that can already see into it. Changing it locks out
- * every other browser until they enter the new one.
+ * A private session's current password must be given first: an unlock
+ * cookie alone, say on a browser someone left open, isn't enough. Changing
+ * it locks out every other browser until they enter the new one.
  */
-export async function setSessionPassword(id: string, rawPassword: string): Promise<Result> {
+export async function setSessionPassword(
+  id: string,
+  rawCurrent: string,
+  rawPassword: string,
+): Promise<Result> {
   if (!(await isUnlocked(id))) return LOCKED;
+  const row = await prisma.campaign.findUnique({ where: { id }, select: { passwordHash: true } });
+  if (!row) return { ok: false, error: "That session no longer exists." };
+  if (row.passwordHash && !(await checkSessionPassword(id, cleanPassword(rawCurrent)))) {
+    return { ok: false, error: "The current password isn't right." };
+  }
   const password = cleanPassword(rawPassword);
 
   await prisma.campaign.update({
